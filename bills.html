@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tagihan · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Tagihan Bulanan 🧾</h1>
+    <p class="page-sub">Kos, wifi, langganan, dll — biar gak lupa & gak nunggak.</p>
+
+    <div class="form-card">
+      <form id="billForm">
+        <div class="form-row">
+          <div class="field"><label>Nama tagihan</label><input type="text" id="billName" placeholder="Kos, Wifi, Netflix" required></div>
+          <div class="field"><label>Jumlah (Rp)</label><input type="number" id="billAmount" min="1" required></div>
+          <div class="field"><label>Jatuh tempo (tgl)</label><input type="number" id="billDay" min="1" max="31" placeholder="1-31" required></div>
+        </div>
+        <div class="form-row" style="margin-top:14px"><button class="btn" type="submit">＋ Tambah Tagihan</button></div>
+      </form>
+    </div>
+    <div id="billList"></div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("bills");
+    let db;
+
+    function renderBills() {
+      const list = document.getElementById("billList");
+      if (!db.bills.length) { list.innerHTML = `<div class="empty-state"><div class="em">🧾</div>Belum ada tagihan.</div>`; return; }
+      const thisMonth = todayStr().slice(0, 7);
+      list.innerHTML = db.bills.map(b => {
+        const daysLeft = billDaysUntil(b);
+        const paid = (b.paidMonths || []).includes(thisMonth);
+        return `<div class="bill-card ${daysLeft <= 3 && !paid ? "due-soon" : ""}">
+          <div class="ic">🧾</div>
+          <div class="info">
+            <div class="name">${b.name} ${paid ? `<span style="color:var(--green);font-size:11px">✓ Lunas bulan ini</span>` : ""}</div>
+            <div class="meta">Jatuh tempo tgl ${b.day} · ${daysLeft} hari lagi</div>
+          </div>
+          <div class="amt">${rupiah(b.amount)}</div>
+          <div class="actions">
+            ${!paid ? `<button class="btn sm" data-pay="${b.id}">Tandai Lunas</button>` : ""}
+            <button class="btn ghost sm" data-delbill="${b.id}">Hapus</button>
+          </div>
+        </div>`;
+      }).join("");
+
+      document.querySelectorAll("[data-pay]").forEach(btn => btn.addEventListener("click", async () => {
+        const b = db.bills.find(x => x.id === btn.dataset.pay);
+        b.paidMonths = b.paidMonths || []; b.paidMonths.push(thisMonth);
+        db.expense.push({ id: uid(), date: todayStr(), category: "kebutuhan", amount: b.amount, note: "Tagihan: " + b.name });
+        await saveDB(db); renderBills(); flash("Ditandai lunas ✓");
+      }));
+      document.querySelectorAll("[data-delbill]").forEach(btn => btn.addEventListener("click", async () => {
+        if (!confirm("Hapus tagihan ini?")) return;
+        db.bills = db.bills.filter(x => x.id !== btn.dataset.delbill);
+        await saveDB(db); renderBills();
+      }));
+    }
+
+    document.getElementById("billForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const name = document.getElementById("billName").value.trim();
+      const amount = Number(document.getElementById("billAmount").value);
+      const day = Number(document.getElementById("billDay").value);
+      if (!name || !(amount > 0) || !(day >= 1 && day <= 31)) return;
+      db.bills.push({ id: uid(), name, amount, day, paidMonths: [] });
+      await saveDB(db); e.target.reset(); renderBills(); flash("Tagihan ditambahkan ✓");
+    });
+
+    (async () => { db = await loadDB(); applyThemeAndBadges(db); renderBills(); })();
+  </script>
+</body>
+
+</html>

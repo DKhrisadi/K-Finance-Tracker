@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wishlist · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Wishlist 💖</h1>
+    <p class="page-sub">Semua hal yang lagi kamu tabungin, satu langkah lebih dekat setiap hari.</p>
+
+    <div class="form-card">
+      <h3>Tambah Wishlist Baru</h3>
+      <form id="goalForm">
+        <div class="form-row">
+          <div class="field"><label>Nama</label><input type="text" id="goalName" placeholder="Laptop baru" required></div>
+          <div class="field"><label>Icon</label>
+            <select id="goalIcon"></select>
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:10px">
+          <div class="field"><label>Target (Rp)</label><input type="number" id="goalTarget" min="1" required></div>
+          <div class="field"><label>Deadline</label><input type="date" id="goalDeadline"></div>
+        </div>
+        <div class="form-row" style="margin-top:10px">
+          <div class="field"><label>Catatan</label><input type="text" id="goalNote" placeholder="opsional"></div>
+        </div>
+        <div class="row-between" style="margin-top:10px">
+          <label class="switch"><input type="checkbox" id="goalPinned"><span class="slider"></span></label>
+          <span class="hint" style="margin:0">Jadikan wishlist utama (ditampilkan di dashboard)</span>
+        </div>
+        <div class="form-row" style="margin-top:14px"><button class="btn" type="submit">＋ Tambah Wishlist</button></div>
+      </form>
+    </div>
+
+    <div class="section-title">Wishlist Kamu</div>
+    <div id="goalList"></div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("wishlist");
+    let db;
+
+    function goalCardHtml(g) {
+      const collected = (g.contributions || []).reduce((s, c) => s + c.amount, 0);
+      const pct = g.target ? Math.min(100, (collected / g.target) * 100) : 0;
+      const cls = g.isEmergency ? "emergency" : g.pinned ? "dia" : "";
+      const barColor = g.isEmergency ? "var(--amber)" : g.pinned ? "var(--pink)" : "var(--green)";
+      let deadlineTxt = "";
+      if (g.deadline) {
+        const days = Math.ceil((new Date(g.deadline) - new Date()) / 86400000);
+        deadlineTxt = `<div class="goal-meta">Deadline: ${g.deadline} ${days >= 0 ? `(${days} hari lagi)` : `<span style="color:var(--red)">(lewat)</span>`}</div>`;
+      }
+      return `<div class="goal-card ${cls}">
+        <div class="goal-top">
+          <div class="left"><div class="goal-cover">${g.icon || "🎁"}</div><b>${g.name}</b>${g.pinned ? '<span class="tag-badge">Utama</span>' : ""}${g.isEmergency ? '<span class="tag-badge">Dana Darurat</span>' : ""}</div>
+          <div class="goal-actions">
+            <span>${pct.toFixed(0)}%</span>
+            <button class="icon-btn edit" data-pin="${g.id}" title="${g.pinned ? "Lepas pin" : "Jadikan utama"}">${g.pinned ? "★" : "☆"}</button>
+            <button class="icon-btn" data-del="${g.id}" title="Hapus">🗑</button>
+          </div>
+        </div>
+        ${g.note ? `<div class="goal-meta">${g.note}</div>` : ""}
+        ${deadlineTxt}
+        <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
+        <div class="goal-meta" style="margin-top:6px">${rupiah(collected)} / ${rupiah(g.target)}</div>
+        <div class="goal-add">
+          <input type="number" placeholder="Nabung Rp" min="1" data-goal="${g.id}">
+          <button class="btn sm" data-add="${g.id}">Tambah</button>
+        </div>
+      </div>`;
+    }
+
+    function renderGoals() {
+      const list = [...db.goals].sort((a, b) => (b.pinned || b.isEmergency ? 1 : 0) - (a.pinned || a.isEmergency ? 1 : 0));
+      document.getElementById("goalList").innerHTML = list.length ? list.map(goalCardHtml).join("") : `<div class="empty-state"><div class="em">💖</div>Belum ada wishlist. Tambah satu di atas!</div>`;
+
+      document.querySelectorAll("[data-add]").forEach(btn => btn.addEventListener("click", async () => {
+        const id = btn.dataset.add;
+        const input = document.querySelector(`input[data-goal="${id}"]`);
+        const amt = Number(input.value); if (!(amt > 0)) return;
+        const g = db.goals.find(x => x.id === id);
+        g.contributions = g.contributions || []; g.contributions.push({ date: todayStr(), amount: amt });
+        await saveDB(db); renderGoals(); flash("Nabung berhasil ✓");
+      }));
+      // Fix: hapus sekarang tersedia untuk SEMUA goal (sebelumnya tombol hapus
+      // tidak pernah dirender untuk goal "pinned"/"untuk dia", jadi tidak bisa dihapus).
+      document.querySelectorAll("[data-del]").forEach(btn => btn.addEventListener("click", async () => {
+        if (!confirm("Hapus wishlist ini? Semua progres nabungnya ikut hilang.")) return;
+        db.goals = db.goals.filter(g => g.id !== btn.dataset.del);
+        await saveDB(db); renderGoals(); flash("Wishlist dihapus");
+      }));
+      document.querySelectorAll("[data-pin]").forEach(btn => btn.addEventListener("click", async () => {
+        const g = db.goals.find(x => x.id === btn.dataset.pin);
+        const wasPinned = !!g.pinned;
+        db.goals.forEach(x => x.pinned = false);
+        g.pinned = !wasPinned;
+        await saveDB(db); renderGoals();
+      }));
+    }
+
+    document.getElementById("goalForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const name = document.getElementById("goalName").value.trim();
+      const target = Number(document.getElementById("goalTarget").value);
+      if (!name || !(target > 0)) return;
+      if (document.getElementById("goalPinned").checked) db.goals.forEach(g => g.pinned = false);
+      db.goals.push({
+        id: uid(), name, icon: document.getElementById("goalIcon").value, target,
+        deadline: document.getElementById("goalDeadline").value || null,
+        note: document.getElementById("goalNote").value.trim(), pinned: document.getElementById("goalPinned").checked,
+        isEmergency: false, createdAt: todayStr(), contributions: []
+      });
+      await saveDB(db); e.target.reset(); renderGoals(); flash("Wishlist ditambahkan ✓");
+    });
+
+    (async () => {
+      db = await loadDB(); applyThemeAndBadges(db);
+      document.getElementById("goalIcon").innerHTML = GOAL_ICONS.map(i => `<option>${i}</option>`).join("");
+      renderGoals();
+    })();
+  </script>
+</body>
+
+</html>

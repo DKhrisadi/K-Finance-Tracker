@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pengaturan · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Pengaturan</h1>
+    <p class="page-sub">Kustomisasi tampilan, rasio budget, dan target semester.</p>
+
+    <div class="section-title">Tema</div>
+    <div class="card pad-lg">
+      <div class="theme-picker" id="themePicker"></div>
+    </div>
+
+    <div class="section-title">Animasi Perpindahan Halaman</div>
+    <div class="card pad-lg">
+      <p class="hint" style="margin-top:0">Pilih gaya transisi saat pindah antar section, atau matikan kalau ga suka.</p>
+      <div class="seg" id="transitionPicker" style="flex-wrap:wrap"></div>
+    </div>
+
+    <div class="section-title">Rasio Alokasi Budget</div>
+    <div class="form-card">
+      <p class="hint">Atur sendiri pembagian pemasukan kamu. Total otomatis dijaga 100%.</p>
+      <div class="field" style="margin-bottom:14px">
+        <label>Kebutuhan — <span id="rKebutuhanVal">50</span>%</label>
+        <input type="range" id="rKebutuhan" min="0" max="100" step="5">
+      </div>
+      <div class="field" style="margin-bottom:14px">
+        <label>Hiburan — <span id="rHiburanVal">30</span>%</label>
+        <input type="range" id="rHiburan" min="0" max="100" step="5">
+      </div>
+      <div class="field" style="margin-bottom:6px">
+        <label>Investasi — <span id="rInvestasiVal">20</span>% (otomatis mengikuti sisa)</label>
+        <input type="range" id="rInvestasi" min="0" max="100" step="5" disabled>
+      </div>
+      <button class="btn sm" id="btnSaveRatio" style="margin-top:10px">Simpan Rasio</button>
+    </div>
+
+    <div class="section-title">Target Semester</div>
+    <div class="form-card">
+      <form id="settingsForm">
+        <div class="form-row">
+          <div class="field"><label>Mulai semester</label><input type="date" id="setStart" required></div>
+          <div class="field"><label>Akhir semester</label><input type="date" id="setEnd" required></div>
+          <div class="field"><label>Estimasi kebutuhan / bulan (Rp)</label><input type="number" id="setMonthly" min="0" required></div>
+        </div>
+        <div class="form-row" style="margin-top:14px"><button class="btn" type="submit">Simpan</button></div>
+      </form>
+    </div>
+
+    <div class="section-title">Data</div>
+    <div class="form-card">
+      <p class="hint">Export untuk backup, atau reset kalau mau mulai ulang.</p>
+      <div class="form-row">
+        <button class="btn ghost sm" id="btnExport">⬇ Export JSON</button>
+        <button class="btn ghost sm" id="btnImport">⬆ Import JSON</button>
+        <button class="btn danger sm" id="btnReset">Hapus Semua Data</button>
+      </div>
+      <input type="file" id="fileImport" accept="application/json" style="display:none">
+      <p class="hint" id="lastBackupLabel" style="margin-top:12px"></p>
+    </div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("settings");
+    let db;
+
+    function buildThemePicker() {
+      document.getElementById("themePicker").innerHTML = THEMES.map(t => `
+        <div class="theme-opt ${db.settings.theme === t.id ? "active" : ""}" data-theme="${t.id}">
+          <div class="sw" style="background:${t.c[0]}">
+            <div style="position:absolute;bottom:0;left:0;right:0;height:40%;background:linear-gradient(90deg,${t.c[1]},${t.c[2]})"></div>
+          </div>
+          <span>${t.name}</span>
+        </div>`).join("");
+      document.querySelectorAll(".theme-opt").forEach(el => el.addEventListener("click", async () => {
+        db.settings.theme = el.dataset.theme; await saveDB(db);
+        THEMES.forEach(t => document.body.classList.remove(t.id));
+        document.body.classList.add(db.settings.theme);
+        document.querySelectorAll(".theme-opt").forEach(x => x.classList.remove("active"));
+        el.classList.add("active");
+      }));
+    }
+
+    function buildTransitionPicker() {
+      document.getElementById("transitionPicker").innerHTML = TRANSITIONS.map(t =>
+        `<button type="button" data-t="${t.id}" class="${db.settings.pageTransition === t.id ? "active" : ""}">${t.name}</button>`).join("");
+      document.querySelectorAll("#transitionPicker button").forEach(b => b.addEventListener("click", async () => {
+        db.settings.pageTransition = b.dataset.t; setTransitionPref(b.dataset.t); await saveDB(db);
+        document.querySelectorAll("#transitionPicker button").forEach(x => x.classList.remove("active"));
+        b.classList.add("active"); flash("Animasi diganti ✓");
+      }));
+    }
+
+    function syncRatioUI() {
+      const r = db.settings.ratio;
+      document.getElementById("rKebutuhan").value = r.kebutuhan * 100;
+      document.getElementById("rHiburan").value = r.hiburan * 100;
+      document.getElementById("rInvestasi").value = r.investasi * 100;
+      document.getElementById("rKebutuhanVal").textContent = r.kebutuhan * 100;
+      document.getElementById("rHiburanVal").textContent = r.hiburan * 100;
+      document.getElementById("rInvestasiVal").textContent = r.investasi * 100;
+    }
+    function onRatioSlide() {
+      let k = Number(document.getElementById("rKebutuhan").value);
+      let h = Number(document.getElementById("rHiburan").value);
+      if (k + h > 100) h = 100 - k;
+      document.getElementById("rHiburan").value = h;
+      const i = 100 - k - h;
+      document.getElementById("rKebutuhanVal").textContent = k;
+      document.getElementById("rHiburanVal").textContent = h;
+      document.getElementById("rInvestasiVal").textContent = i;
+    }
+    document.getElementById("rKebutuhan").addEventListener("input", onRatioSlide);
+    document.getElementById("rHiburan").addEventListener("input", onRatioSlide);
+    document.getElementById("btnSaveRatio").addEventListener("click", async () => {
+      const k = Number(document.getElementById("rKebutuhan").value) / 100;
+      const h = Number(document.getElementById("rHiburan").value) / 100;
+      const i = Math.max(0, 1 - k - h);
+      db.settings.ratio = { kebutuhan: k, hiburan: h, investasi: i };
+      await saveDB(db); flash("Rasio disimpan ✓");
+    });
+
+    function fillSettings() {
+      const sem = db.settings.semester || {};
+      if (sem.start) document.getElementById("setStart").value = sem.start;
+      if (sem.end) document.getElementById("setEnd").value = sem.end;
+      if (sem.monthly) document.getElementById("setMonthly").value = sem.monthly;
+      const lb = document.getElementById("lastBackupLabel");
+      lb.textContent = db.settings.lastExport ? `Backup terakhir: ${db.settings.lastExport}` : "Belum pernah export.";
+    }
+    document.getElementById("settingsForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      db.settings.semester = {
+        start: document.getElementById("setStart").value,
+        end: document.getElementById("setEnd").value,
+        monthly: Number(document.getElementById("setMonthly").value)
+      };
+      await saveDB(db); flash("Pengaturan disimpan ✓");
+    });
+
+    document.getElementById("btnExport").addEventListener("click", async () => {
+      const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "uangdia-backup.json"; a.click();
+      db.settings.lastExport = todayStr(); await saveDB(db); fillSettings();
+    });
+    document.getElementById("btnImport").addEventListener("click", () => document.getElementById("fileImport").click());
+    document.getElementById("fileImport").addEventListener("change", e => {
+      const file = e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try { db = JSON.parse(reader.result); db.investments ||= []; db.settings.ratio ||= { kebutuhan: .5, hiburan: .3, investasi: .2 }; await saveDB(db); THEMES.forEach(t => document.body.classList.remove(t.id)); document.body.classList.add(db.settings.theme || "theme-dark"); fillSettings(); syncRatioUI(); buildTransitionPicker(); flash("Import berhasil ✓"); }
+        catch { flash("File tidak valid"); }
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById("btnReset").addEventListener("click", async () => {
+      if (confirm("Yakin hapus semua data? Tidak bisa dibatalkan.")) {
+        db = freshDB(); await saveDB(db); fillSettings(); syncRatioUI(); flash("Data direset");
+      }
+    });
+
+    (async () => {
+      db = await loadDB(); applyThemeAndBadges(db);
+      buildThemePicker(); buildTransitionPicker(); fillSettings(); syncRatioUI();
+    })();
+  </script>
+</body>
+
+</html>

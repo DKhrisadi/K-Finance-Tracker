@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kalender · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Kalender</h1>
+    <p class="page-sub">Hijau = pemasukan, merah = pengeluaran per hari.</p>
+    <div class="cal-head"><button id="calPrev">‹</button><span class="lbl" id="calLabel"></span><button id="calNext">›</button></div>
+    <div class="cal-grid" id="calGrid"></div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("calendar");
+    let db, calDate = new Date();
+
+    document.getElementById("calPrev").addEventListener("click", () => { calDate.setMonth(calDate.getMonth() - 1); renderCalendar(); });
+    document.getElementById("calNext").addEventListener("click", () => { calDate.setMonth(calDate.getMonth() + 1); renderCalendar(); });
+
+    function renderCalendar() {
+      const y = calDate.getFullYear(), m = calDate.getMonth();
+      document.getElementById("calLabel").textContent = calDate.toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+      const start = new Date(y, m, 1), end = new Date(y, m + 1, 0);
+      const byDate = {};
+      db.income.forEach(r => { if (r.date >= iso(start) && r.date <= iso(end)) { (byDate[r.date] ??= {}).income = (byDate[r.date]?.income || 0) + r.amount; } });
+      db.expense.forEach(r => { if (r.date >= iso(start) && r.date <= iso(end)) { (byDate[r.date] ??= {}).expense = (byDate[r.date]?.expense || 0) + r.amount; } });
+
+      const grid = document.getElementById("calGrid"); grid.innerHTML = "";
+      ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"].forEach(d => { const h = document.createElement("div"); h.className = "cal-cell dow"; h.textContent = d; grid.appendChild(h); });
+      for (let i = 0; i < start.getDay(); i++) { const e = document.createElement("div"); e.className = "cal-cell cal-empty"; grid.appendChild(e); }
+      for (let d = 1; d <= end.getDate(); d++) {
+        const dateStr = iso(new Date(y, m, d)); const data = byDate[dateStr] || {};
+        const cell = document.createElement("div"); cell.className = "cal-cell";
+        cell.innerHTML = `<div class="n">${d}</div>` +
+          (data.income ? `<div class="amt" style="color:var(--green)">+${rupiah(data.income)}</div>` : "") +
+          (data.expense ? `<div class="amt" style="color:var(--red)">-${rupiah(data.expense)}</div>` : "");
+        grid.appendChild(cell);
+      }
+    }
+
+    (async () => { db = await loadDB(); applyThemeAndBadges(db); renderCalendar(); })();
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Halo 👋</h1>
+    <p class="page-sub" id="todayLabel"></p>
+    <div id="alertZone"></div>
+    <div class="hero">
+      <div class="tag">Motivasi hari ini</div>
+      <div class="msg" id="motivasiMsg"></div>
+    </div>
+
+    <div class="grid grid-3">
+      <div class="card stat">
+        <div class="k">Total Pemasukan</div>
+        <div class="v accent-green" id="statIncome">-</div>
+      </div>
+      <div class="card stat">
+        <div class="k">Total Pengeluaran</div>
+        <div class="v accent-red" id="statExpense">-</div>
+      </div>
+      <div class="card stat">
+        <div class="k">Sisa Budget</div>
+        <div class="v" id="statSisa">-</div>
+      </div>
+    </div>
+
+    <div class="section-title">Alokasi Budget <span class="right" id="ratioLabel"></span></div>
+    <div class="card pad-lg" id="budgetCard"></div>
+
+    <div class="section-title">Pengeluaran 7 Hari Terakhir</div>
+    <div class="card pad-lg" id="trendCard"></div>
+
+    <div class="grid grid-2" style="margin-top:20px">
+      <div>
+        <div class="section-title">🎓 Financial Freedom Semester</div>
+        <div class="card pad-lg progress-hero" id="freedomCard"></div>
+      </div>
+      <div>
+        <div class="section-title">💖 Wishlist Utama</div>
+        <div class="card pad-lg progress-hero" id="pinnedCard"></div>
+      </div>
+    </div>
+
+    <div class="section-title">🛟 Dana Darurat</div>
+    <div class="card pad-lg progress-hero" id="emergencyCard"></div>
+
+    <div class="section-title">📊 Portofolio Investasi</div>
+    <div class="card pad-lg" id="investMiniCard"></div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("dashboard");
+    let db;
+
+    function computeTotals() {
+      const ratio = db.settings.ratio;
+      const totals = { kebutuhan: 0, hiburan: 0, investasi: 0 }; let totalIncome = 0;
+      db.income.forEach(r => { totals.kebutuhan += r.amount * ratio.kebutuhan; totals.hiburan += r.amount * ratio.hiburan; totals.investasi += r.amount * ratio.investasi; totalIncome += r.amount; });
+      const spent = { kebutuhan: 0, hiburan: 0, investasi: 0 }; let totalExpense = 0;
+      db.expense.forEach(r => { spent[r.category] += r.amount; totalExpense += r.amount; });
+      return { totals, totalIncome, spent, totalExpense };
+    }
+
+    function renderAlerts() {
+      const zone = document.getElementById("alertZone");
+      let html = "";
+      const backupDays = daysSince(db.settings.lastExport);
+      if (backupDays >= 7) html += `<div class="alert-banner">⚠ Belum backup ${backupDays === Infinity ? "pernah" : backupDays + " hari"}. <button onclick="go('settings.html')">Export sekarang</button></div>`;
+      const upcoming = (db.bills || []).filter(b => billDaysUntil(b) <= 3 && !(b.paidMonths || []).includes(todayStr().slice(0, 7)));
+      if (upcoming.length) html += `<div class="alert-banner red">🧾 ${upcoming.length} tagihan jatuh tempo ≤3 hari: ${upcoming.map(b => b.name).join(", ")}. <button onclick="go('bills.html')">Lihat</button></div>`;
+      zone.innerHTML = html;
+    }
+
+    function renderTrend() {
+      const days = [];
+      for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(iso(d)); }
+      const totals = days.map(d => db.expense.filter(e => e.date === d).reduce((s, e) => s + e.amount, 0));
+      const max = Math.max(...totals, 1);
+      document.getElementById("trendCard").innerHTML = `<div class="mini-bars-row">` + days.map((d, i) => {
+        const h = Math.max(4, (totals[i] / max) * 70);
+        const lbl = new Date(d).toLocaleDateString("id-ID", { weekday: "short" });
+        return `<div><div class="mini-bars" style="width:100%"><div class="b" style="height:${h}px;width:100%" title="${rupiah(totals[i])}"></div></div><div class="lbl">${lbl}</div></div>`;
+      }).join("") + `</div>`;
+    }
+
+    function renderGoalMini(elId, g, color) {
+      const el = document.getElementById(elId);
+      if (!g) { el.innerHTML = `<div class="txt"><div class="desc">Belum ada.</div></div>`; return; }
+      const collected = (g.contributions || []).reduce((s, c) => s + c.amount, 0);
+      const pct = g.target ? Math.min(100, (collected / g.target) * 100) : 0;
+      el.innerHTML = `${ring(pct, color)}<div class="txt"><div class="big">${pct.toFixed(0)}%</div>
+        <div class="desc"><b>${g.icon || ""} ${g.name}</b><br>${rupiah(collected)} / ${rupiah(g.target)}</div></div>`;
+    }
+
+    async function renderDashboard() {
+      document.getElementById("todayLabel").textContent = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+      document.getElementById("motivasiMsg").textContent = MOTIVASI[Math.floor(Math.random() * MOTIVASI.length)];
+      renderAlerts();
+      const ratio = db.settings.ratio;
+      document.getElementById("ratioLabel").textContent = `${ratio.kebutuhan * 100}/${ratio.hiburan * 100}/${ratio.investasi * 100}`;
+      const { totals, totalIncome, spent, totalExpense } = computeTotals();
+      document.getElementById("statIncome").textContent = rupiah(totalIncome);
+      document.getElementById("statExpense").textContent = rupiah(totalExpense);
+      document.getElementById("statSisa").textContent = rupiah(totalIncome - totalExpense);
+
+      document.getElementById("budgetCard").innerHTML = Object.keys(ratio).map(cat => {
+        const budget = totals[cat], used = spent[cat];
+        const pct = budget ? Math.min(100, (used / budget) * 100) : 0;
+        const over = used > budget;
+        const label = cat[0].toUpperCase() + cat.slice(1);
+        return `<div class="budget-row">
+          <div class="ic" style="background:color-mix(in srgb, ${CAT_COLOR[cat]} 20%, transparent);color:${CAT_COLOR[cat]}">${CAT_ICON[cat]}</div>
+          <div class="info">
+            <div class="top"><span>${label}</span><span class="pct">${pct.toFixed(0)}%</span></div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${over ? "var(--red)" : CAT_COLOR[cat]}"></div></div>
+            <div class="amounts">Sisa ${rupiah(budget - used)} · terpakai ${rupiah(used)} / ${rupiah(budget)}</div>
+          </div>
+        </div>`;
+      }).join("");
+
+      renderTrend();
+
+      const totalInvestManual = (db.investments || []).reduce((s, i) => s + i.amount, 0);
+      const fc = document.getElementById("freedomCard");
+      const sem = db.settings.semester || {};
+      if (sem.start && sem.end && sem.monthly > 0) {
+        const months = monthsBetween(sem.start, sem.end);
+        const target = sem.monthly * months;
+        const pct = Math.min(100, (totalInvestManual / target) * 100);
+        fc.innerHTML = `${ring(pct, "var(--purple)")}<div class="txt"><div class="big">${pct.toFixed(1)}%</div>
+          <div class="desc">Target ${months} bulan: <b>${rupiah(target)}</b><br>Terkumpul: ${rupiah(totalInvestManual)}</div></div>`;
+      } else {
+        fc.innerHTML = `<div class="txt"><div class="desc">Isi tanggal semester & kebutuhan bulanan di <b>Pengaturan</b>.</div></div>`;
+      }
+
+      renderGoalMini("pinnedCard", db.goals.find(g => g.pinned), "var(--pink)");
+      renderGoalMini("emergencyCard", db.goals.find(g => g.isEmergency), "var(--amber)");
+
+      const byType = {};
+      (db.investments || []).forEach(i => byType[i.type] = (byType[i.type] || 0) + i.amount);
+      const types = Object.keys(byType);
+      document.getElementById("investMiniCard").innerHTML = types.length ? `
+        <div class="v" style="font-size:24px;margin-bottom:14px">${rupiah(totalInvestManual)}</div>
+        <div class="grid grid-3">
+          ${INVEST_TYPES.filter(t => byType[t]).map((t, i) => `
+            <div class="card stat" style="background:var(--card2)">
+              <div class="k">${INVEST_ICON[t]} ${t}</div>
+              <div class="v sm accent-green">${rupiah(byType[t])}</div>
+            </div>`).join("")}
+        </div>
+        <p class="hint" style="margin-top:14px"><a href="invest.html" style="color:var(--purple)">Lihat portofolio lengkap →</a></p>
+      ` : `<div class="empty-state"><div class="em">📈</div>Belum ada investasi. <a href="invest.html" style="color:var(--purple)">Tambah lewat halaman Input</a></div>`;
+    }
+
+    (async () => {
+      db = await loadDB(); await saveDB(db);
+      applyThemeAndBadges(db);
+      renderDashboard();
+    })();
+  </script>
+</body>
+
+</html>

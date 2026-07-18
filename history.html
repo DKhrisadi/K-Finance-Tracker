@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riwayat · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Riwayat</h1>
+    <p class="page-sub">Semua transaksi tercatat.</p>
+    <div class="filter-row">
+      <select id="filterType">
+        <option value="all">Semua tipe</option>
+        <option value="income">Pemasukan</option>
+        <option value="expense">Pengeluaran</option>
+      </select>
+      <select id="filterCat">
+        <option value="all">Semua kategori</option>
+        <option value="kebutuhan">Kebutuhan</option>
+        <option value="hiburan">Hiburan</option>
+        <option value="investasi">Investasi</option>
+      </select>
+      <input type="text" id="searchNote" placeholder="Cari catatan...">
+      <button class="btn ghost sm" id="btnCsv">⬇ Export CSV</button>
+    </div>
+    <div class="table-wrap"><table>
+      <thead>
+        <tr><th>Tanggal</th><th>Tipe</th><th>Kategori</th><th>Jumlah</th><th>Catatan</th><th></th></tr>
+      </thead>
+      <tbody id="histBody"></tbody>
+    </table></div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("history");
+    let db;
+
+    function currentRows() {
+      const ft = document.getElementById("filterType").value;
+      const fc = document.getElementById("filterCat").value;
+      const q = document.getElementById("searchNote").value.trim().toLowerCase();
+      let rows = [...db.income.map(r => ({ ...r, type: "income", category: "-" })), ...db.expense.map(r => ({ ...r, type: "expense" }))];
+      if (ft !== "all") rows = rows.filter(r => r.type === ft);
+      if (fc !== "all") rows = rows.filter(r => r.category === fc);
+      if (q) rows = rows.filter(r => (r.note || "").toLowerCase().includes(q));
+      rows.sort((a, b) => a.date < b.date ? 1 : -1);
+      return rows;
+    }
+
+    function renderHistory() {
+      const rows = currentRows();
+      document.getElementById("histBody").innerHTML = rows.map(r => `
+        <tr>
+          <td>${r.date}</td>
+          <td><span class="pill ${r.type === "income" ? "in" : "out"}">${r.type === "income" ? "Masuk" : "Keluar"}</span></td>
+          <td class="tag-cat">${r.category}</td>
+          <td>${rupiah(r.amount)}</td>
+          <td>${r.note || ""}</td>
+          <td><button data-type="${r.type}" data-id="${r.id}">Hapus</button></td>
+        </tr>`).join("") || `<tr><td colspan="6" style="color:var(--muted)">Belum ada transaksi.</td></tr>`;
+
+      document.querySelectorAll("#histBody button").forEach(b => b.addEventListener("click", async () => {
+        const key = b.dataset.type === "income" ? "income" : "expense";
+        db[key] = db[key].filter(r => r.id !== b.dataset.id);
+        await saveDB(db); renderHistory();
+      }));
+    }
+
+    document.getElementById("filterType").addEventListener("change", renderHistory);
+    document.getElementById("filterCat").addEventListener("change", renderHistory);
+    document.getElementById("searchNote").addEventListener("input", renderHistory);
+    document.getElementById("btnCsv").addEventListener("click", () => {
+      const rows = currentRows();
+      const csv = ["Tanggal,Tipe,Kategori,Jumlah,Catatan", ...rows.map(r => [r.date, r.type, r.category, r.amount, `"${(r.note || "").replace(/"/g, '""')}"`].join(","))].join("\n");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "riwayat-transaksi.csv"; a.click();
+    });
+
+    (async () => { db = await loadDB(); applyThemeAndBadges(db); renderHistory(); })();
+  </script>
+</body>
+
+</html>

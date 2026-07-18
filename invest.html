@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Investasi · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Portofolio Investasi</h1>
+    <p class="page-sub">Ringkasan tabungan investasi kamu. Buat nambah, catat di halaman <a href="input.html" style="color:var(--purple)">Input</a> — kategori "Investasi".</p>
+
+    <div class="grid grid-3">
+      <div class="card stat"><div class="k">Total Ditabung</div><div class="v accent-green" id="invTotal">-</div></div>
+      <div class="card stat"><div class="k">Jumlah Setoran</div><div class="v" id="invCount">-</div></div>
+      <div class="card stat"><div class="k">Rata-rata / Setoran</div><div class="v accent-blue" id="invAvg">-</div></div>
+    </div>
+
+    <div class="section-title">Alokasi Portofolio</div>
+    <div class="card pad-lg" id="invPie">
+      <div class="empty-state"><div class="em">📈</div>Belum ada data investasi.</div>
+    </div>
+
+    <div class="section-title">Ringkasan per Instrumen</div>
+    <div class="grid grid-3" id="invPerType"></div>
+
+    <div class="section-title">Setoran per Bulan</div>
+    <div class="card pad-lg" id="invTrend">
+      <div class="empty-state"><div class="em">📅</div>Belum ada data.</div>
+    </div>
+
+    <div class="section-title">Riwayat Investasi</div>
+    <div id="investList"></div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("invest");
+    let db, confirmingId = null;
+    const TYPE_COLOR_VAR = { "RDPU": "var(--blue)", "Saham": "var(--purple)", "Bitcoin": "var(--amber)" };
+
+    function renderInvest() {
+      const list = db.investments || [];
+      const total = list.reduce((s, i) => s + i.amount, 0);
+      document.getElementById("invTotal").textContent = rupiah(total);
+      document.getElementById("invCount").textContent = list.length;
+      document.getElementById("invAvg").textContent = rupiah(list.length ? total / list.length : 0);
+
+      const byType = {};
+      list.forEach(i => byType[i.type] = (byType[i.type] || 0) + i.amount);
+      const types = INVEST_TYPES.filter(t => byType[t]);
+
+      // --- pie chart via conic-gradient, zero dependencies ---
+      if (types.length) {
+        let acc = 0;
+        const stops = types.map(t => {
+          const from = acc, pct = byType[t] / total * 100; acc += pct;
+          return `${TYPE_COLOR_VAR[t]} ${from}% ${acc}%`;
+        }).join(", ");
+        document.getElementById("invPie").innerHTML = `
+          <div class="donut-wrap">
+            <div style="width:150px;height:150px;border-radius:50%;flex-shrink:0;background:conic-gradient(${stops});
+              box-shadow:inset 0 0 0 26px var(--card), 0 0 0 1px var(--border)"></div>
+            <div class="legend" style="margin-top:0">
+              ${types.map(t => `<div class="li"><span class="dot2" style="background:${TYPE_COLOR_VAR[t]}"></span>${INVEST_ICON[t]} ${t}: ${rupiah(byType[t])} (${(byType[t] / total * 100).toFixed(0)}%)</div>`).join("")}
+            </div>
+          </div>`;
+      } else {
+        document.getElementById("invPie").innerHTML = `<div class="empty-state"><div class="em">📈</div>Belum ada data investasi.</div>`;
+      }
+
+      // --- per-instrument summary cards ---
+      document.getElementById("invPerType").innerHTML = INVEST_TYPES.map(t => {
+        const items = list.filter(i => i.type === t);
+        const sum = byType[t] || 0;
+        const pct = total ? (sum / total * 100) : 0;
+        const last = items.length ? [...items].sort((a, b) => a.date < b.date ? 1 : -1)[0].date : null;
+        return `<div class="card stat" style="border-top:3px solid ${TYPE_COLOR_VAR[t]}">
+          <div class="k">${INVEST_ICON[t]} ${t}</div>
+          <div class="v sm">${rupiah(sum)}</div>
+          <div class="hint" style="margin-top:6px">${pct.toFixed(0)}% portofolio · ${items.length} setoran${last ? " · terakhir " + last : ""}</div>
+        </div>`;
+      }).join("");
+
+      // --- monthly trend, last 6 months ---
+      const months = [];
+      const now = new Date();
+      for (let i = 5; i >= 0; i--) months.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
+      const monthTotals = months.map(m => {
+        const key = m.toISOString().slice(0, 7);
+        return list.filter(i => (i.date || "").slice(0, 7) === key).reduce((s, i) => s + i.amount, 0);
+      });
+      const maxM = Math.max(...monthTotals, 1);
+      document.getElementById("invTrend").innerHTML = list.length ? `<div class="mini-bars-row">` + months.map((m, i) => {
+        const h = Math.max(4, (monthTotals[i] / maxM) * 90);
+        const lbl = m.toLocaleDateString("id-ID", { month: "short" });
+        return `<div><div class="mini-bars" style="width:100%"><div class="b" style="height:${h}px;width:100%" title="${rupiah(monthTotals[i])}"></div></div><div class="lbl">${lbl}</div></div>`;
+      }).join("") + `</div>` : `<div class="empty-state"><div class="em">📅</div>Belum ada data.</div>`;
+
+      // --- history list ---
+      document.getElementById("investList").innerHTML = list.length ? [...list].sort((a, b) => b.date < a.date ? -1 : 1).map(i => `
+        <div class="invest-card">
+          <div class="ic">${INVEST_ICON[i.type] || "💼"}</div>
+          <div class="info">
+            <div class="name">${i.name}</div>
+            <div class="meta">${i.platform ? i.platform + " · " : ""}${i.date}${i.note ? " · " + i.note : ""}</div>
+          </div>
+          <div><div class="amt">${rupiah(i.amount)}</div></div>
+          <div class="actions">
+            <button class="icon-btn" data-del="${i.id}" title="Hapus">${confirmingId === i.id ? "✓ yakin?" : "🗑"}</button>
+          </div>
+        </div>`).join("") : `<div class="empty-state"><div class="em">💼</div>Belum ada investasi tercatat.</div>`;
+
+      document.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
+        const id = b.dataset.del;
+        if (confirmingId !== id) { confirmingId = id; renderInvest(); return; }
+        db.investments = db.investments.filter(x => x.id !== id);
+        confirmingId = null;
+        await saveDB(db); renderInvest(); flash("Investasi dihapus ✓");
+      }));
+    }
+
+    (async () => {
+      db = await loadDB(); applyThemeAndBadges(db);
+      renderInvest();
+    })();
+  </script>
+</body>
+
+</html>

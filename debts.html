@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="id">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Utang Piutang · K Finance</title>
+  <link rel="icon" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+
+<body class="theme-dark">
+  <div id="navRoot"></div>
+
+  <main>
+    <h1 class="page-title">Utang Piutang 🤝</h1>
+    <p class="page-sub">Catat siapa pinjam ke kamu, dan kamu pinjam ke siapa.</p>
+
+    <div class="form-card">
+      <form id="debtForm">
+        <div class="field" style="margin-bottom:12px">
+          <label>Tipe</label>
+          <div class="seg" id="debtSeg">
+            <button type="button" data-v="piutang" class="active">Orang berutang ke saya</button>
+            <button type="button" data-v="utang">Saya berutang</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Nama orang</label><input type="text" id="debtPerson" placeholder="Budi" required></div>
+          <div class="field"><label>Jumlah (Rp)</label><input type="number" id="debtAmount" min="1" required></div>
+          <div class="field"><label>Catatan</label><input type="text" id="debtNote" placeholder="opsional"></div>
+        </div>
+        <div class="form-row" style="margin-top:14px"><button class="btn" type="submit">＋ Tambah</button></div>
+      </form>
+    </div>
+    <div id="debtList"></div>
+  </main>
+
+  <script src="assets/db.js"></script>
+  <script src="assets/nav.js"></script>
+  <script>
+    renderNav("debts");
+    let db, debtType = "piutang";
+
+    document.querySelectorAll("#debtSeg button").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll("#debtSeg button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active"); debtType = b.dataset.v;
+    }));
+
+    function renderDebts() {
+      const list = document.getElementById("debtList");
+      if (!db.debts.length) { list.innerHTML = `<div class="empty-state"><div class="em">🤝</div>Belum ada catatan utang piutang.</div>`; return; }
+      const totalPiutang = db.debts.filter(d => d.type === "piutang" && !d.settled).reduce((s, d) => s + d.amount, 0);
+      const totalUtang = db.debts.filter(d => d.type === "utang" && !d.settled).reduce((s, d) => s + d.amount, 0);
+      list.innerHTML = `<div class="grid grid-2" style="margin-bottom:16px">
+        <div class="card stat"><div class="k">Total Piutang (orang berutang ke saya)</div><div class="v accent-green">${rupiah(totalPiutang)}</div></div>
+        <div class="card stat"><div class="k">Total Utang (saya berutang)</div><div class="v accent-red">${rupiah(totalUtang)}</div></div>
+      </div>` +
+        db.debts.map(d => `<div class="debt-card" style="opacity:${d.settled ? 0.5 : 1}">
+          <div class="ic">${d.type === "piutang" ? "⬇️" : "⬆️"}</div>
+          <div class="info">
+            <div class="name">${d.person} ${d.settled ? "(lunas)" : ""}</div>
+            <div class="meta">${d.type === "piutang" ? "Berutang ke saya" : "Saya berutang"} · ${d.date}${d.note ? " · " + d.note : ""}</div>
+          </div>
+          <div class="amt" style="color:${d.type === 'piutang' ? 'var(--green)' : 'var(--red)'}">${rupiah(d.amount)}</div>
+          <div class="actions">
+            ${!d.settled ? `<button class="btn sm" data-settle="${d.id}">Lunas</button>` : ""}
+            <button class="btn ghost sm" data-deldebt="${d.id}">Hapus</button>
+          </div>
+        </div>`).join("");
+
+      document.querySelectorAll("[data-settle]").forEach(btn => btn.addEventListener("click", async () => {
+        db.debts.find(x => x.id === btn.dataset.settle).settled = true; await saveDB(db); renderDebts();
+      }));
+      document.querySelectorAll("[data-deldebt]").forEach(btn => btn.addEventListener("click", async () => {
+        if (!confirm("Hapus catatan ini?")) return;
+        db.debts = db.debts.filter(x => x.id !== btn.dataset.deldebt); await saveDB(db); renderDebts();
+      }));
+    }
+
+    document.getElementById("debtForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const person = document.getElementById("debtPerson").value.trim();
+      const amount = Number(document.getElementById("debtAmount").value);
+      if (!person || !(amount > 0)) return;
+      db.debts.push({ id: uid(), type: debtType, person, amount, note: document.getElementById("debtNote").value.trim(), date: todayStr(), settled: false });
+      await saveDB(db); e.target.reset(); renderDebts(); flash("Dicatat ✓");
+    });
+
+    (async () => { db = await loadDB(); applyThemeAndBadges(db); renderDebts(); })();
+  </script>
+</body>
+
+</html>
